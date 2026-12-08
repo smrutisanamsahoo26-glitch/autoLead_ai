@@ -24,6 +24,14 @@ from ai.schemas.common import (
     RoutingDecision,
     TaskCategory,
 )
+from monitoring.metrics import (
+    LLM_CALLS_TOTAL,
+    LLM_COST_USD_TOTAL,
+    LLM_FALLBACKS_TOTAL,
+    LLM_LATENCY_SECONDS,
+    LLM_TOKENS_TOTAL,
+)
+from monitoring.telemetry import start_autolead_span
 
 logger = logging.getLogger("autolead.ai.router")
 
@@ -123,13 +131,51 @@ class ModelRouter:
 
             for attempt in range(policy.max_retries + 1):
                 total_attempts += 1
+                model_name = provider.get_model_info().model
                 try:
-                    if schema is not None:
-                        response = provider.generate_structured(effective_request, schema)
-                    else:
-                        response = provider.generate_text(effective_request)
+                    with start_autolead_span(
+                        "llm.provider.call",
+                        attributes={
+                            "provider": provider_name,
+                            "model": model_name,
+                            "task_category": str(request.task_category),
+                            "retry_count": attempt,
+                        },
+                    ) as span:
+                        if schema is not None:
+                            response = provider.generate_structured(effective_request, schema)
+                        else:
+                            response = provider.generate_text(effective_request)
+
+                        span.set_attribute("input_tokens", response.input_tokens)
+                        span.set_attribute("output_tokens", response.output_tokens)
+                        span.set_attribute("estimated_cost", str(response.estimated_cost_usd))
 
                     self.circuit_breaker.record_success(provider_name)
+                    LLM_CALLS_TOTAL.labels(
+                        provider=provider_name,
+                        model=response.model,
+                        task_category=str(request.task_category),
+                        status="success",
+                    ).inc()
+                    LLM_LATENCY_SECONDS.labels(
+                        provider=provider_name, model=response.model
+                    ).observe(response.latency_ms / 1000.0)
+                    LLM_TOKENS_TOTAL.labels(
+                        provider=provider_name, model=response.model, direction="input"
+                    ).inc(response.input_tokens)
+                    LLM_TOKENS_TOTAL.labels(
+                        provider=provider_name, model=response.model, direction="output"
+                    ).inc(response.output_tokens)
+                    LLM_COST_USD_TOTAL.labels(
+                        provider=provider_name, model=response.model
+                    ).inc(float(response.estimated_cost_usd))
+                    if is_fallback:
+                        LLM_FALLBACKS_TOTAL.labels(
+                            task_category=str(request.task_category),
+                            selected_provider=provider_name,
+                        ).inc()
+
                     response.is_fallback = is_fallback
                     decision = RoutingDecision(
                         task_category=request.task_category,
@@ -144,6 +190,12 @@ class ModelRouter:
 
                 except InvalidStructuredOutputError as exc:
                     self.circuit_breaker.record_failure(provider_name)
+                    LLM_CALLS_TOTAL.labels(
+                        provider=provider_name,
+                        model=model_name,
+                        task_category=str(request.task_category),
+                        status="invalid_structured_output",
+                    ).inc()
                     errors.append(f"{provider_name}: {exc}")
                     logger.warning(
                         "Structured output invalid from provider=%s attempt=%d",
@@ -158,6 +210,12 @@ class ModelRouter:
 
                 except ProviderRateLimitError as exc:
                     self.circuit_breaker.record_failure(provider_name)
+                    LLM_CALLS_TOTAL.labels(
+                        provider=provider_name,
+                        model=model_name,
+                        task_category=str(request.task_category),
+                        status="rate_limit",
+                    ).inc()
                     errors.append(f"{provider_name}: {exc}")
                     logger.warning(
                         "Rate limit from provider=%s attempt=%d",
@@ -171,6 +229,12 @@ class ModelRouter:
 
                 except ProviderError as exc:
                     self.circuit_breaker.record_failure(provider_name)
+                    LLM_CALLS_TOTAL.labels(
+                        provider=provider_name,
+                        model=model_name,
+                        task_category=str(request.task_category),
+                        status="error",
+                    ).inc()
                     errors.append(f"{provider_name}: {exc}")
                     logger.warning(
                         "Provider failure provider=%s attempt=%d err=%s",

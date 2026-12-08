@@ -1,0 +1,43 @@
+﻿{
+    "refresh":  "15s",
+    "version":  1,
+    "panels":  [
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   },
+                       "title":  "3. LLM Provider Performance - Primary",
+                       "id":  1,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "rate(autolead_llm_calls_total[5m])"
+                                       }
+                                   ]
+                   },
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   },
+                       "title":  "3. LLM Provider Performance - Secondary",
+                       "id":  2,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "histogram_quantile(0.95, sum(rate(autolead_llm_latency_seconds_bucket[5m])) by (le, provider))"
+                                       }
+                                   ]
+                   }
+               ],
+    "uid":  "autolead-llm-perf",
+    "schemaVersion":  39,
+    "title":  "3. LLM Provider Performance"
+}

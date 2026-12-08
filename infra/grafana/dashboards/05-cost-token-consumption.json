@@ -1,0 +1,43 @@
+﻿{
+    "refresh":  "15s",
+    "version":  1,
+    "panels":  [
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   },
+                       "title":  "5. Cost and Token Consumption - Primary",
+                       "id":  1,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "sum by (provider, model) (autolead_llm_cost_usd_total)"
+                                       }
+                                   ]
+                   },
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   },
+                       "title":  "5. Cost and Token Consumption - Secondary",
+                       "id":  2,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "sum by (provider, direction) (autolead_llm_tokens_total)"
+                                       }
+                                   ]
+                   }
+               ],
+    "uid":  "autolead-cost-tokens",
+    "schemaVersion":  39,
+    "title":  "5. Cost and Token Consumption"
+}

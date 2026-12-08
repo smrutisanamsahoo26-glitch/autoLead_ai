@@ -1,5 +1,8 @@
 """LangGraph StateGraph assembly for AutoLead AI sales agent."""
 
+from collections.abc import Callable
+from typing import Any
+
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -8,6 +11,23 @@ from ai.graph.checkpointer import DjangoPostgresCheckpointSaver
 from ai.graph.nodes import AutoLeadAgentNodes
 from ai.schemas.agent import AgentGraphState
 from ai.services.llm_service import ModelIntelligenceService
+from monitoring.telemetry import start_autolead_span
+
+
+def _traced_node(name: str, fn: Callable[[AgentGraphState], dict[str, Any]]) -> Callable[[AgentGraphState], dict[str, Any]]:
+    def _wrapped(state: AgentGraphState) -> dict[str, Any]:
+        with start_autolead_span(
+            f"langgraph.node.{name}",
+            attributes={
+                "node_name": name,
+                "agent_run_id": state.get("agent_run_id"),
+                "conversation_id": state.get("conversation_id"),
+                "prompt_version": "v1.0.0",
+            },
+        ):
+            return fn(state)
+
+    return _wrapped
 
 
 def _route_after_security(state: AgentGraphState) -> str:
@@ -37,19 +57,23 @@ def build_autolead_graph(
     nodes = AutoLeadAgentNodes(llm_service or ModelIntelligenceService())
     graph = StateGraph(AgentGraphState)
 
-    graph.add_node("normalize_message", nodes.normalize_message)
-    graph.add_node("detect_language", nodes.detect_language)
-    graph.add_node("load_conversation", nodes.load_conversation)
-    graph.add_node("security_screening", nodes.security_screening)
-    graph.add_node("classify_intent", nodes.classify_intent)
-    graph.add_node("extract_lead", nodes.extract_lead)
-    graph.add_node("validate_extraction", nodes.validate_extraction)
-    graph.add_node("retrieve_inventory", nodes.retrieve_inventory)
-    graph.add_node("apply_business_rules", nodes.apply_business_rules)
-    graph.add_node("generate_response", nodes.generate_response)
-    graph.add_node("validate_response", nodes.validate_response)
-    graph.add_node("determine_human_handover", nodes.determine_human_handover)
-    graph.add_node("persist_results", nodes.persist_results)
+    node_defs = [
+        ("normalize_message", nodes.normalize_message),
+        ("detect_language", nodes.detect_language),
+        ("load_conversation", nodes.load_conversation),
+        ("security_screening", nodes.security_screening),
+        ("classify_intent", nodes.classify_intent),
+        ("extract_lead", nodes.extract_lead),
+        ("validate_extraction", nodes.validate_extraction),
+        ("retrieve_inventory", nodes.retrieve_inventory),
+        ("apply_business_rules", nodes.apply_business_rules),
+        ("generate_response", nodes.generate_response),
+        ("validate_response", nodes.validate_response),
+        ("determine_human_handover", nodes.determine_human_handover),
+        ("persist_results", nodes.persist_results),
+    ]
+    for node_name, node_fn in node_defs:
+        graph.add_node(node_name, _traced_node(node_name, node_fn))
 
     graph.add_edge(START, "normalize_message")
     graph.add_edge("normalize_message", "detect_language")

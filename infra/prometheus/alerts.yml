@@ -1,0 +1,52 @@
+groups:
+  - name: autolead_ai_alerts
+    rules:
+      - alert: HighApiErrorRate
+        expr: |
+          sum(rate(autolead_http_errors_total{status_code=~"5.."}[5m]))
+          / clamp_min(sum(rate(autolead_http_requests_total[5m])), 1) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High 5xx API error rate (> 5%)"
+
+      - alert: CeleryWorkerFailures
+        expr: increase(autolead_celery_tasks_total{status="FAILED"}[10m]) > 3
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Celery task failures exceeded threshold"
+
+      - alert: CeleryQueueBacklog
+        expr: autolead_celery_queue_depth > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Celery workflow queue depth > 50"
+
+      - alert: LLMProviderTimeoutSpikes
+        expr: increase(autolead_llm_calls_total{status="error"}[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM provider errors/timeouts spiking"
+
+      - alert: AbnormalModelCost
+        expr: increase(autolead_llm_cost_usd_total[1h]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Hourly LLM cost exceeded $10 USD"
+
+      - alert: IncreasedSchemaFailures
+        expr: increase(autolead_schema_validation_failures_total[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI schema/output validation failures increased"

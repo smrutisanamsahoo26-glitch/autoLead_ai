@@ -1,0 +1,43 @@
+﻿{
+    "refresh":  "15s",
+    "version":  1,
+    "panels":  [
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   },
+                       "title":  "6. Security Events - Primary",
+                       "id":  1,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "sum by (event_type) (autolead_guardrail_blocks_total)"
+                                       }
+                                   ]
+                   },
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   },
+                       "title":  "6. Security Events - Secondary",
+                       "id":  2,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "rate(autolead_guardrail_blocks_total[5m])"
+                                       }
+                                   ]
+                   }
+               ],
+    "uid":  "autolead-security",
+    "schemaVersion":  39,
+    "title":  "6. Security Events"
+}

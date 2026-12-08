@@ -1,0 +1,43 @@
+﻿{
+    "refresh":  "15s",
+    "version":  1,
+    "panels":  [
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   },
+                       "title":  "1. Application Health - Primary",
+                       "id":  1,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "rate(autolead_http_requests_total[5m])"
+                                       }
+                                   ]
+                   },
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   },
+                       "title":  "1. Application Health - Secondary",
+                       "id":  2,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "histogram_quantile(0.95, sum(rate(autolead_http_request_latency_seconds_bucket[5m])) by (le))"
+                                       }
+                                   ]
+                   }
+               ],
+    "uid":  "autolead-app-health",
+    "schemaVersion":  39,
+    "title":  "1. Application Health"
+}

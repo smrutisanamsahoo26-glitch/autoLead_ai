@@ -1,0 +1,43 @@
+﻿{
+    "refresh":  "15s",
+    "version":  1,
+    "panels":  [
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   },
+                       "title":  "2. Celery Workers and Queue - Primary",
+                       "id":  1,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "autolead_celery_queue_depth"
+                                       }
+                                   ]
+                   },
+                   {
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   },
+                       "title":  "2. Celery Workers and Queue - Secondary",
+                       "id":  2,
+                       "type":  "timeseries",
+                       "targets":  [
+                                       {
+                                           "refId":  "A",
+                                           "expr":  "rate(autolead_celery_tasks_total[5m])"
+                                       }
+                                   ]
+                   }
+               ],
+    "uid":  "autolead-celery",
+    "schemaVersion":  39,
+    "title":  "2. Celery Workers and Queue"
+}

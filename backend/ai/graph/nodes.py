@@ -47,6 +47,11 @@ from conversations.models import (
 from customers.models import Customer
 from inventory.models import InventoryVehicle, VehicleStatus
 from leads.models import Lead, LeadEvent, LeadEventType
+from monitoring.metrics import (
+    GUARDRAIL_BLOCKS_TOTAL,
+    HUMAN_HANDOVERS_TOTAL,
+    SCHEMA_VALIDATION_FAILURES_TOTAL,
+)
 
 logger = logging.getLogger("autolead.ai.agent")
 
@@ -220,6 +225,7 @@ class AutoLeadAgentNodes:
             "node_trace": _append_trace(state, "security_screening"),
         }
         if screening.blocked:
+            GUARDRAIL_BLOCKS_TOTAL.labels(event_type="prompt_injection").inc()
             updates["final_response"] = (
                 "I can only assist with verified dealership vehicle inquiries, pricing, and test drives."
             )
@@ -391,6 +397,7 @@ class AutoLeadAgentNodes:
         valid = len(errors) == 0
         retries = state.get("extraction_retries", 0)
         if not valid:
+            SCHEMA_VALIDATION_FAILURES_TOTAL.labels(stage="extraction").inc()
             retries += 1
 
         return {
@@ -578,6 +585,7 @@ class AutoLeadAgentNodes:
         )
 
         if not validation.valid:
+            SCHEMA_VALIDATION_FAILURES_TOTAL.labels(stage="output").inc()
             record_security_event(
                 dealership_id=state.get("dealership_id"),
                 conversation_id=state.get("conversation_id"),
@@ -619,6 +627,9 @@ class AutoLeadAgentNodes:
         human_decision = state.get("human_decision")
 
         if requires_approval and human_decision is None:
+            HUMAN_HANDOVERS_TOTAL.labels(
+                reason=state.get("handover_reason") or "human_approval_required"
+            ).inc()
             agent_run_id = state["agent_run_id"]
             conv_id = state["conversation_id"]
             dealership_id = state["dealership_id"]

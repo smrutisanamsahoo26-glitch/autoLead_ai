@@ -32,7 +32,13 @@ from config.logging import reset_trace_id, set_trace_id
 from conversations.models import Message
 from evaluations.models import EvaluationDataset, EvaluationResult
 from leads.models import FollowUp, FollowUpStatus
+from monitoring.metrics import (
+    CELERY_TASK_LATENCY_SECONDS,
+    CELERY_TASK_RETRIES_TOTAL,
+    CELERY_TASKS_TOTAL,
+)
 from monitoring.models import Notification, NotificationType
+from monitoring.telemetry import start_autolead_span
 
 logger = logging.getLogger("autolead.agents.tasks")
 
@@ -157,14 +163,23 @@ def execute_agent_workflow(
         started_at=timezone.now(),
         current_node="normalize_message",
     )
+    wf_start = time.monotonic()
 
     try:
-        res = run_autolead_agent_task(
-            agent_run_id=agent_run_id,
-            raw_message=raw_message,
-            trigger_message_id=trigger_message_id,
-            llm_service=llm_service,
-        )
+        with start_autolead_span(
+            "celery.task.execute_agent_workflow",
+            attributes={
+                "workflow_id": workflow_id,
+                "agent_run_id": agent_run_id,
+                "task_id": str(getattr(self.request, "id", "")),
+            },
+        ):
+            res = run_autolead_agent_task(
+                agent_run_id=agent_run_id,
+                raw_message=raw_message,
+                trigger_message_id=trigger_message_id,
+                llm_service=llm_service,
+            )
         run = AgentRun.objects.get(id=agent_run_id)
         node_trace = list((run.output_state or {}).get("node_trace", []))
         last_node = node_trace[-1] if node_trace else "determine_human_handover"
@@ -179,12 +194,19 @@ def execute_agent_workflow(
             current_node=last_node,
             completed_at=timezone.now() if final_wf_status == WorkflowStatus.COMPLETED else None,
         )
+        CELERY_TASKS_TOTAL.labels(
+            task_name="agents.execute_agent_workflow", status=final_wf_status
+        ).inc()
+        CELERY_TASK_LATENCY_SECONDS.labels(
+            task_name="agents.execute_agent_workflow"
+        ).observe(time.monotonic() - wf_start)
         return {"workflow_id": workflow_id, "status": final_wf_status, "agent_run": res}
 
     except TRANSIENT_ERRORS as exc:
         current_retries = getattr(self.request, "retries", 0)
         max_allowed = wf.max_retries if wf else 3
         if current_retries < max_allowed:
+            CELERY_TASK_RETRIES_TOTAL.labels(task_name="agents.execute_agent_workflow").inc()
             _update_workflow_status(
                 workflow_id,
                 status=WorkflowStatus.RETRYING,
@@ -193,6 +215,10 @@ def execute_agent_workflow(
                 error_message=str(exc)[:400],
             )
             raise self.retry(exc=exc, countdown=_backoff_seconds(current_retries))
+
+        CELERY_TASKS_TOTAL.labels(
+            task_name="agents.execute_agent_workflow", status=WorkflowStatus.FAILED
+        ).inc()
 
         _update_workflow_status(
             workflow_id,
