@@ -37,6 +37,7 @@ class PromptVersion(UUIDTimeStampedModel):
 
 class AgentRunStatus(models.TextChoices):
     RUNNING = "running", "Running"
+    WAITING_APPROVAL = "waiting_approval", "Waiting Approval"
     COMPLETED = "completed", "Completed"
     FAILED = "failed", "Failed"
     FALLBACK = "fallback", "Fallback"
@@ -208,3 +209,51 @@ class HumanReview(UUIDTimeStampedModel):
 
     def __str__(self) -> str:
         return f"HumanReview {self.id} ({self.status})"
+
+
+class LangGraphCheckpoint(models.Model):
+    """Durable PostgreSQL checkpoint storage for LangGraph stateful workflows."""
+
+    thread_id = models.CharField(max_length=128, db_index=True)
+    checkpoint_ns = models.CharField(max_length=128, default="")
+    checkpoint_id = models.CharField(max_length=128)
+    parent_checkpoint_id = models.CharField(max_length=128, null=True, blank=True)
+    checkpoint_type = models.CharField(max_length=64)
+    checkpoint_data = models.BinaryField()
+    metadata_type = models.CharField(max_length=64, default="msgpack")
+    metadata_data = models.BinaryField(default=b"")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "langgraph_checkpoints"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["thread_id", "checkpoint_ns", "checkpoint_id"],
+                name="uq_lg_checkpoint_thread_ns_id",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["thread_id", "checkpoint_ns", "-created_at"]),
+        ]
+
+
+class LangGraphCheckpointWrite(models.Model):
+    """Durable PostgreSQL intermediate channel writes for LangGraph checkpoints."""
+
+    thread_id = models.CharField(max_length=128, db_index=True)
+    checkpoint_ns = models.CharField(max_length=128, default="")
+    checkpoint_id = models.CharField(max_length=128)
+    task_id = models.CharField(max_length=128)
+    idx = models.IntegerField()
+    channel = models.CharField(max_length=128)
+    value_type = models.CharField(max_length=64)
+    value_data = models.BinaryField()
+
+    class Meta:
+        db_table = "langgraph_checkpoint_writes"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["thread_id", "checkpoint_ns", "checkpoint_id", "task_id", "idx"],
+                name="uq_lg_write_key",
+            ),
+        ]
