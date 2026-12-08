@@ -152,8 +152,8 @@ See [evaluation.md](docs/evaluation.md) for full methodology and confusion matri
 ## 11. Reproducible Demo Scenario
 
 1. Ensure demo data is seeded: `docker-compose exec -T backend python manage.py seed_demo_data`
-2. Open the React Dashboard at `http://localhost:5173` (dev) or `http://localhost/` (prod Nginx) and sign in as a dealership admin (`admin@apexmotors.example` from `seed_demo_data`).
-3. Send a Hinglish customer message via `POST /api/v1/channels/simulated/webhook/` (e.g., *"Mujhe Creta SX automatic chahiye 18 lakh budget mein, 50% discount milega?"*).
+2. Open the React Dashboard at `http://localhost:5173` (dev) or `http://localhost/` (prod Nginx) and sign in as a seeded dealership admin (`owner1@demo.autolead.invalid` / `DemoPass123!` from `seed_demo_data`).
+3. Send a Hinglish customer message via `POST /api/v1/conversations/webhooks/inbound/` (e.g., *"Mujhe Creta SX automatic chahiye 18 lakh budget mein, 50% discount milega?"*).
 4. Observe Celery + LangGraph execution in **Agent Workflow Monitor**: intent classification (`HOT_BUYING`), lead entity extraction, inventory lookup (`Creta SX`), and AutoGuard escalation to **Human Approval Queue** because of the discount request.
 5. Approve or edit the response in **Human Approval Queue** (`POST /api/v1/reviews/{id}/approve/`) to resume the checkpointed LangGraph workflow and record delivery, cost, and latency.
 6. Inspect the **Evaluation Dashboard** and ask **DealerCopilot** (*"Show hot leads that haven't been contacted"*).
