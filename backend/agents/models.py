@@ -156,6 +156,7 @@ class HumanReviewStatus(models.TextChoices):
     APPROVED = "approved", "Approved"
     EDITED_APPROVED = "edited_approved", "Edited & Approved"
     REJECTED = "rejected", "Rejected"
+    REGENERATION_REQUESTED = "regeneration_requested", "Regeneration Requested"
 
 
 class HumanReview(UUIDTimeStampedModel):

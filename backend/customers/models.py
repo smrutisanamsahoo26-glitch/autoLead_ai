@@ -24,6 +24,8 @@ class Customer(TenantScopedModel):
         default=PreferredLanguage.ENGLISH,
     )
     city = models.CharField(max_length=120, blank=True, default="")
+    opted_out = models.BooleanField(default=False, db_index=True)
+    opted_out_at = models.DateTimeField(null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
 
     class Meta:

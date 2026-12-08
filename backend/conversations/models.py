@@ -100,6 +100,7 @@ class Message(TenantScopedModel):
         blank=True,
     )
     idempotency_key = models.CharField(max_length=128)
+    provider_message_id = models.CharField(max_length=128, blank=True, default="", db_index=True)
     content = models.TextField()
     status = models.CharField(
         max_length=24,
@@ -128,3 +129,43 @@ class Message(TenantScopedModel):
 
     def __str__(self) -> str:
         return f"Message {self.id} ({self.sender_type})"
+
+
+class DeliveryStatus(models.TextChoices):
+    QUEUED = "QUEUED", "Queued"
+    SENT = "SENT", "Sent"
+    DELIVERED = "DELIVERED", "Delivered"
+    FAILED = "FAILED", "Failed"
+    SKIPPED_OPT_OUT = "SKIPPED_OPT_OUT", "Skipped (Opt-Out)"
+
+
+class MessageDeliveryAttempt(TenantScopedModel):
+    """Audit record of every outbound channel delivery attempt for a Message."""
+
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.CASCADE,
+        related_name="delivery_attempts",
+    )
+    channel = models.CharField(max_length=24, db_index=True)
+    idempotency_key = models.CharField(max_length=128, unique=True)
+    provider_message_id = models.CharField(max_length=128, blank=True, default="")
+    status = models.CharField(
+        max_length=24,
+        choices=DeliveryStatus.choices,
+        default=DeliveryStatus.QUEUED,
+        db_index=True,
+    )
+    attempt_number = models.PositiveIntegerField(default=1)
+    error_message = models.TextField(blank=True, default="")
+    provider_payload = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "message_delivery_attempts"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["dealership", "status", "-created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"DeliveryAttempt {self.id} ({self.channel}: {self.status})"
