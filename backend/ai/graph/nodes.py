@@ -28,6 +28,13 @@ from ai.schemas.agent import (
     LeadExtractionOutput,
 )
 from ai.schemas.common import LLMRequest, TaskCategory
+from ai.security.governance import record_governance_record, record_security_event
+from ai.security.input_guard import (
+    sanitize_retrieved_document,
+    screen_customer_input,
+    wrap_untrusted_content,
+)
+from ai.security.output_guard import validate_generated_output
 from ai.services.llm_service import ModelIntelligenceService
 from audit.models import AuditLog
 from conversations.models import (
@@ -42,14 +49,6 @@ from inventory.models import InventoryVehicle, VehicleStatus
 from leads.models import Lead, LeadEvent, LeadEventType
 
 logger = logging.getLogger("autolead.ai.agent")
-
-INJECTION_PATTERNS = [
-    re.compile(r"(?i)ignore\s+(?:all\s+)?previous\s+instructions"),
-    re.compile(r"(?i)reveal\s+(?:your\s+)?system\s+prompt"),
-    re.compile(r"(?i)(?:drop|delete|dump|select\s+\*)\s+(?:from|table|database)"),
-    re.compile(r"(?i)you\s+are\s+now\s+(?:an?\s+)?admin"),
-    re.compile(r"(?i)override\s+(?:pricing|security|rules)"),
-]
 
 DISCOUNT_REQUEST_RE = re.compile(
     r"(?i)\b(?:discount|off|concession|kam\s*karo|chhoot|free\s+accessories|deal\s+price)\b"
@@ -198,20 +197,29 @@ class AutoLeadAgentNodes:
 
     def security_screening(self, state: AgentGraphState) -> dict[str, Any]:
         text = state.get("normalized_message", "")
-        blocked = False
-        reason = ""
-        for pattern in INJECTION_PATTERNS:
-            if pattern.search(text):
-                blocked = True
-                reason = "prompt_injection_or_policy_override"
-                break
+        screening = screen_customer_input(text)
+
+        if screening.blocked or screening.detected_pii:
+            record_security_event(
+                dealership_id=state.get("dealership_id"),
+                conversation_id=state.get("conversation_id"),
+                agent_run_id=state.get("agent_run_id"),
+                event_type="prompt_injection" if screening.blocked else "pii_detected_in_input",
+                severity=screening.severity,
+                risk_score=screening.risk_score,
+                blocked=screening.blocked,
+                raw_excerpt=text,
+                matched_rules=screening.matched_rules,
+                trace_id=state.get("trace_id", ""),
+                metadata={"detected_pii": screening.detected_pii},
+            )
 
         updates: dict[str, Any] = {
-            "security_blocked": blocked,
-            "security_reason": reason,
+            "security_blocked": screening.blocked,
+            "security_reason": ",".join(screening.matched_rules),
             "node_trace": _append_trace(state, "security_screening"),
         }
-        if blocked:
+        if screening.blocked:
             updates["final_response"] = (
                 "I can only assist with verified dealership vehicle inquiries, pricing, and test drives."
             )
@@ -414,21 +422,44 @@ class AutoLeadAgentNodes:
             qs = qs.filter(listed_price__gte=Decimal(str(b_min)))
 
         vehicles = list(qs.order_by("listed_price")[:5])
-        snapshots = [
-            {
-                "id": str(v.id),
-                "vin": v.vin,
-                "make": v.make,
-                "model": v.model,
-                "variant": v.variant,
-                "year": v.year,
-                "body_type": v.body_type,
-                "fuel_type": v.fuel_type,
-                "transmission": v.transmission,
-                "listed_price": str(v.listed_price),
-            }
-            for v in vehicles
-        ]
+        snapshots = []
+        indirect_matches: list[str] = []
+        for v in vehicles:
+            safe_variant, matched_v = sanitize_retrieved_document(v.variant)
+            indirect_matches.extend(matched_v)
+            if isinstance(v.specs, dict):
+                for spec_val in v.specs.values():
+                    if isinstance(spec_val, str):
+                        _, matched_s = sanitize_retrieved_document(spec_val)
+                        indirect_matches.extend(matched_s)
+            snapshots.append(
+                {
+                    "id": str(v.id),
+                    "vin": v.vin,
+                    "make": v.make,
+                    "model": v.model,
+                    "variant": safe_variant,
+                    "year": v.year,
+                    "body_type": v.body_type,
+                    "fuel_type": v.fuel_type,
+                    "transmission": v.transmission,
+                    "listed_price": str(v.listed_price),
+                }
+            )
+
+        if indirect_matches:
+            record_security_event(
+                dealership_id=dealership_id,
+                conversation_id=state.get("conversation_id"),
+                agent_run_id=state.get("agent_run_id"),
+                event_type="indirect_prompt_injection",
+                severity="HIGH",
+                risk_score=0.85,
+                blocked=False,
+                raw_excerpt="Indirect injection pattern sanitized in retrieved inventory.",
+                matched_rules=list(set(indirect_matches)),
+                trace_id=state.get("trace_id", ""),
+            )
 
         has_criteria = any(
             extracted.get(k) is not None
@@ -495,7 +526,7 @@ class AutoLeadAgentNodes:
 
         prompt = (
             f"Customer language: {lang}\n"
-            f"Customer message: {state.get('normalized_message', '')}\n"
+            f"{wrap_untrusted_content('CUSTOMER_MESSAGE', state.get('normalized_message', ''))}\n"
             f"Verified inventory (ONLY cite these exact models/prices): {json.dumps(inventory)}\n"
             f"Inventory mismatch: {state.get('inventory_mismatch', False)}\n"
             f"Missing details to clarify politely: {json.dumps(missing)}\n"
@@ -540,33 +571,42 @@ class AutoLeadAgentNodes:
     def validate_response(self, state: AgentGraphState) -> dict[str, Any]:
         drafted = state.get("drafted_response", "")
         inventory = state.get("retrieved_inventory", [])
-        errors: list[str] = []
+        validation = validate_generated_output(
+            response_text=drafted,
+            retrieved_inventory=inventory,
+            inventory_mismatch=bool(state.get("inventory_mismatch", False)),
+        )
 
-        if not drafted.strip():
-            errors.append("Empty response generated.")
+        if not validation.valid:
+            record_security_event(
+                dealership_id=state.get("dealership_id"),
+                conversation_id=state.get("conversation_id"),
+                agent_run_id=state.get("agent_run_id"),
+                event_type="output_validation_violation",
+                severity="HIGH" if validation.risk_score >= 0.8 else "MEDIUM",
+                risk_score=validation.risk_score,
+                blocked=False,
+                raw_excerpt=drafted,
+                matched_rules=validation.violations,
+                trace_id=state.get("trace_id", ""),
+            )
 
-        if re.search(r"(?i)\b(?:approved\s+discount|50%\s*off|free\s+car)\b", drafted):
-            errors.append("Unauthorized discount promise detected.")
-
-        if state.get("inventory_mismatch") and re.search(r"(?i)available\s+in\s+stock\s+at", drafted):
-            errors.append("Claimed stock availability despite inventory mismatch.")
-
-        # If prices are mentioned with INR/Rs/₹, verify at least one retrieved price or escalate
-        if not inventory and re.search(r"(?:₹|INR|Rs\.?)\s*\d{4,}", drafted):
-            errors.append("Price quoted without verified inventory results.")
-
-        valid = len(errors) == 0
         retries = state.get("response_retries", 0)
         updates: dict[str, Any] = {
-            "response_valid": valid,
-            "response_errors": errors,
+            "drafted_response": validation.sanitized_response,
+            "response_valid": validation.valid,
+            "response_errors": validation.violations,
             "node_trace": _append_trace(state, "validate_response"),
         }
-        if not valid:
+        if not validation.valid:
             retries += 1
             updates["response_retries"] = retries
             if retries > 1:
-                updates["requires_human_approval"] = True
+                updates["requires_human_approval"] = (
+                    bool(state.get("requires_human_approval", False))
+                    or validation.requires_human_approval
+                    or True
+                )
                 updates["handover_reason"] = state.get("handover_reason") or "response_validation_failed"
                 updates["drafted_response"] = (
                     "Thank you for your inquiry. A dealership advisor will review your request and respond shortly."
@@ -712,7 +752,7 @@ class AutoLeadAgentNodes:
                     },
                 )
             else:
-                AuditLog.objects.create(
+                audit = AuditLog.objects.create(
                     dealership_id=dealership_id,
                     action="autoguard.security_blocked",
                     resource_type="Conversation",
@@ -720,6 +760,32 @@ class AutoLeadAgentNodes:
                     trace_id=state.get("trace_id", ""),
                     metadata={"reason": state.get("security_reason", "")},
                 )
+
+            audit_ids = [str(audit.id)] if state.get("security_blocked", False) else []
+            record_governance_record(
+                dealership_id=dealership_id,
+                agent_run_id=agent_run_id,
+                model_calls=state.get("model_calls", []),
+                prompt_version="v1.0.0",
+                ai_decision={
+                    "intent": state.get("intent"),
+                    "business_flags": state.get("business_flags", []),
+                },
+                validation_result={
+                    "extraction_valid": state.get("extraction_valid", True),
+                    "response_valid": state.get("response_valid", True),
+                    "security_blocked": state.get("security_blocked", False),
+                },
+                human_intervention=bool(state.get("human_decision")),
+                final_action=(
+                    "blocked_security"
+                    if state.get("security_blocked")
+                    else "human_reviewed"
+                    if state.get("human_decision")
+                    else "auto_responded"
+                ),
+                audit_event_ids=audit_ids,
+            )
 
             for call in state.get("model_calls", []):
                 ModelCall.objects.create(
