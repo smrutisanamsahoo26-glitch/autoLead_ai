@@ -7,10 +7,11 @@ from django.db import models
 
 
 class UserRole(models.TextChoices):
-    ADMIN = "admin", "Platform Admin"
-    OWNER = "owner", "Dealership Owner"
-    SALESPERSON = "salesperson", "Salesperson"
-    VIEWER = "viewer", "Viewer"
+    SUPER_ADMIN = "SUPER_ADMIN", "Super Admin"
+    DEALERSHIP_ADMIN = "DEALERSHIP_ADMIN", "Dealership Admin"
+    SALES_MANAGER = "SALES_MANAGER", "Sales Manager"
+    SALES_AGENT = "SALES_AGENT", "Sales Agent"
+    AI_OPERATOR = "AI_OPERATOR", "AI Operator"
 
 
 class UserManager(BaseUserManager["User"]):
@@ -32,7 +33,7 @@ class UserManager(BaseUserManager["User"]):
     ) -> "User":
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
-        extra_fields.setdefault("role", UserRole.ADMIN)
+        extra_fields.setdefault("role", UserRole.SUPER_ADMIN)
         return self.create_user(email=email, password=password, **extra_fields)
 
 
@@ -52,7 +53,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(
         max_length=24,
         choices=UserRole.choices,
-        default=UserRole.SALESPERSON,
+        default=UserRole.SALES_AGENT,
         db_index=True,
     )
     is_active = models.BooleanField(default=True)

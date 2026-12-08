@@ -30,6 +30,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "django_celery_beat",
 ]
@@ -172,6 +173,11 @@ REST_FRAMEWORK = {
     "DEFAULT_VERSIONING_CLASS": "rest_framework.versioning.URLPathVersioning",
     "DEFAULT_VERSION": "v1",
     "ALLOWED_VERSIONS": ("v1",),
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_login": os.environ.get("THROTTLE_AUTH_LOGIN", "10/minute"),
+        "auth_refresh": os.environ.get("THROTTLE_AUTH_REFRESH", "20/minute"),
+        "auth_password_reset": os.environ.get("THROTTLE_AUTH_PASSWORD_RESET", "5/minute"),
+    },
 }
 
 # JWT Configuration
@@ -183,11 +189,13 @@ SIMPLE_JWT = {
         days=int(os.environ.get("JWT_REFRESH_TOKEN_LIFETIME_DAYS", "7"))
     ),
     "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": False,
+    "BLACKLIST_AFTER_ROTATION": True,
     "ALGORITHM": os.environ.get("JWT_ALGORITHM", "HS256"),
     "SIGNING_KEY": SECRET_KEY,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT_SECONDS", "900"))
 
 # Structured JSON Logging with PII & Secret Redaction
 LOGGING = {

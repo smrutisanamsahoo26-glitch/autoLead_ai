@@ -91,7 +91,7 @@ class Command(BaseCommand):
                 defaults={
                     "dealership": tenant,
                     "full_name": f"Demo Salesperson {idx}",
-                    "role": UserRole.SALESPERSON,
+                    "role": UserRole.SALES_AGENT,
                 },
             )
             if created:
@@ -104,8 +104,8 @@ class Command(BaseCommand):
                 email=f"owner{idx}@demo.autolead.invalid",
                 defaults={
                     "dealership": tenant,
-                    "full_name": f"Demo Owner {idx}",
-                    "role": UserRole.OWNER,
+                    "full_name": f"Demo Admin {idx}",
+                    "role": UserRole.DEALERSHIP_ADMIN,
                 },
             )
             if created:

@@ -33,7 +33,7 @@ def test_uuid_primary_keys_and_core_relationships() -> None:
         password="TestPass123!",
         full_name="Rep One",
         dealership=d1,
-        role=UserRole.SALESPERSON,
+        role=UserRole.SALES_AGENT,
     )
     cust = Customer.objects.create(
         dealership=d1, full_name="Aarav", phone="+910000000101"
@@ -250,7 +250,7 @@ def test_seed_demo_data_command_is_idempotent_and_meets_counts() -> None:
     call_command("seed_demo_data")
 
     assert Dealership.objects.count() == 2
-    assert User.objects.filter(role=UserRole.SALESPERSON).count() == 5
+    assert User.objects.filter(role=UserRole.SALES_AGENT).count() == 5
     assert Customer.objects.count() == 30
     assert Conversation.objects.count() == 30
     assert InventoryVehicle.objects.count() == 50
