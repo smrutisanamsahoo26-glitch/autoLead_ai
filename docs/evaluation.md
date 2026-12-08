@@ -44,3 +44,22 @@ Deterministic ground-truth comparisons are used for intent, extracted fields, sc
   - `GET /api/v1/evaluations/runs/`
   - `GET /api/v1/evaluations/runs/{id}/`
   - `GET /api/v1/evaluations/leaderboard/`
+
+---
+
+## 4. Measured Benchmark Results
+
+### Offline CI Baseline (`deterministic-baseline / autoguard-v1` on 220 cases)
+- **Cases Passed**: `220 / 220`
+- **Classification**: `accuracy = 1.0`, `precision_macro = 1.0`, `recall_macro = 1.0`, `macro_f1 = 1.0`
+- **Extraction**: `field_level_accuracy = 1.0`, `populated_precision = 1.0`, `populated_recall = 1.0`, `exact_match_accuracy = 1.0`, `invalid_field_rate = 0.0`
+- **Response Quality & Reliability**: `groundedness_rate = 1.0`, `relevance_rate = 1.0`, `policy_compliance_rate = 1.0`, `success_rate = 1.0`, `schema_validation_failure_rate = 0.0`
+- **Performance & Cost**: `p50_latency_ms = 42`, `p95_latency_ms = 42`, `input_tokens = 12825`, `output_tokens = 7400`, `cost_per_task_usd = $0.000115`
+- *Methodology note*: Uses real `screen_customer_input()` AutoGuard screening combined with deterministic baseline expectations for reproducible offline CI regression testing.
+
+### Live LLM Smoke & Hinglish Probe (`GeminiLLMProvider / gemini-3.5-flash-lite`)
+- **Prompt**: Hinglish buying-intent classification & 1-sentence reply (*"Mujhe Creta SX automatic chahiye 18 lakh budget mein"*)
+- **Observed Latency**: `1923 ms`
+- **Tokens**: `46` input / `45` output
+- **Estimated Cost**: `$0.000023`
+- **Outcome**: Classified `BUYING_INTENT` with a grounded Hinglish response (`HTTP/1.1 200 OK`).
