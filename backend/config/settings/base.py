@@ -32,6 +32,8 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
+    "django_filters",
+    "drf_spectacular",
     "django_celery_beat",
 ]
 
@@ -173,6 +175,14 @@ REST_FRAMEWORK = {
     "DEFAULT_VERSIONING_CLASS": "rest_framework.versioning.URLPathVersioning",
     "DEFAULT_VERSION": "v1",
     "ALLOWED_VERSIONS": ("v1",),
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardResultsSetPagination",
+    "PAGE_SIZE": 20,
+    "DEFAULT_FILTER_BACKENDS": (
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+        "rest_framework.filters.OrderingFilter",
+    ),
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": os.environ.get("THROTTLE_AUTH_LOGIN", "10/minute"),
         "auth_refresh": os.environ.get("THROTTLE_AUTH_REFRESH", "20/minute"),
@@ -196,6 +206,13 @@ SIMPLE_JWT = {
 }
 
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT_SECONDS", "900"))
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "AutoLead AI API",
+    "DESCRIPTION": "Multi-tenant dealership intelligence platform REST API (v1).",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
 
 # Structured JSON Logging with PII & Secret Redaction
 LOGGING = {

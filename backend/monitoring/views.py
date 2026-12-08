@@ -6,6 +6,7 @@ import redis
 from django.conf import settings
 from django.db import connections
 from django.db.utils import OperationalError
+from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -61,6 +62,7 @@ class HealthCheckView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(responses={200: dict})
     def get(self, request: Request) -> Response:
         return Response(
             {
@@ -78,6 +80,7 @@ class ReadinessCheckView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    @extend_schema(responses={200: dict, 503: dict})
     def get(self, request: Request) -> Response:
         db_ok, db_detail = check_database()
         redis_ok, redis_detail = check_redis()

@@ -1,8 +1,16 @@
 """API v1 URL routing."""
 
 from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
     path("health/", include("monitoring.urls")),
     path("auth/", include("accounts.urls")),
+    path("customers/", include("customers.urls")),
+    path("conversations/", include("conversations.urls")),
+    path("leads/", include("leads.urls")),
+    path("inventory/", include("inventory.urls")),
+    path("dashboard/", include("analytics.urls")),
+    path("schema/", SpectacularAPIView.as_view(), name="openapi-schema"),
+    path("docs/", SpectacularSwaggerView.as_view(url_name="openapi-schema"), name="swagger-ui"),
 ]

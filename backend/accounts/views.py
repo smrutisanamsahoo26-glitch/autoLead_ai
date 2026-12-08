@@ -52,6 +52,7 @@ class LogoutView(APIView):
     """Invalidate (blacklist) the user's refresh token."""
 
     permission_classes = [IsAuthenticated]
+    serializer_class = LogoutSerializer
 
     def post(self, request: Request) -> Response:
         serializer = LogoutSerializer(data=request.data)
@@ -83,6 +84,7 @@ class PasswordResetRequestView(APIView):
     authentication_classes = []
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_password_reset"
+    serializer_class = PasswordResetRequestSerializer
 
     def post(self, request: Request) -> Response:
         serializer = PasswordResetRequestSerializer(data=request.data)
@@ -116,6 +118,7 @@ class PasswordResetConfirmView(APIView):
     authentication_classes = []
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth_password_reset"
+    serializer_class = PasswordResetConfirmSerializer
 
     def post(self, request: Request) -> Response:
         serializer = PasswordResetConfirmSerializer(data=request.data)

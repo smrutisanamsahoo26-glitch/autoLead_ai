@@ -343,7 +343,7 @@ def test_rbac_and_cross_tenant_isolation(
     # Dealership admin1 list only includes d1 users (never d2)
     list_resp = client.get("/api/v1/auth/users/")
     assert list_resp.status_code == 200
-    returned_ids = {u["id"] for u in list_resp.json()}
+    returned_ids = {u["id"] for u in list_resp.json()["results"]}
     assert str(user_d2.id) not in returned_ids
     assert str(agent1.id) in returned_ids
 
