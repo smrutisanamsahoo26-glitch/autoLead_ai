@@ -257,3 +257,139 @@ class LangGraphCheckpointWrite(models.Model):
                 name="uq_lg_write_key",
             ),
         ]
+
+
+class WorkflowStatus(models.TextChoices):
+    QUEUED = "QUEUED", "Queued"
+    RUNNING = "RUNNING", "Running"
+    WAITING_FOR_HUMAN = "WAITING_FOR_HUMAN", "Waiting For Human"
+    RETRYING = "RETRYING", "Retrying"
+    COMPLETED = "COMPLETED", "Completed"
+    FAILED = "FAILED", "Failed"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+class WorkflowExecution(UUIDTimeStampedModel):
+    """Persistent async workflow execution record tracking Celery + LangGraph lifecycle."""
+
+    dealership = models.ForeignKey(
+        "dealerships.Dealership",
+        on_delete=models.CASCADE,
+        related_name="workflow_executions",
+    )
+    task_id = models.CharField(max_length=128, blank=True, default="", db_index=True)
+    workflow_type = models.CharField(max_length=64, db_index=True)
+    idempotency_key = models.CharField(max_length=128)
+    conversation = models.ForeignKey(
+        "conversations.Conversation",
+        on_delete=models.SET_NULL,
+        related_name="workflow_executions",
+        null=True,
+        blank=True,
+    )
+    agent_run = models.ForeignKey(
+        AgentRun,
+        on_delete=models.SET_NULL,
+        related_name="workflow_executions",
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=24,
+        choices=WorkflowStatus.choices,
+        default=WorkflowStatus.QUEUED,
+        db_index=True,
+    )
+    current_node = models.CharField(max_length=64, blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    retry_count = models.PositiveIntegerField(default=0)
+    max_retries = models.PositiveIntegerField(default=3)
+    error_type = models.CharField(max_length=120, blank=True, default="")
+    error_message = models.TextField(blank=True, default="")
+    execution_metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "workflow_executions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["dealership", "workflow_type", "idempotency_key"],
+                name="uq_workflow_dealership_type_idempotency",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["dealership", "status", "-created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"WorkflowExecution {self.id} ({self.workflow_type}: {self.status})"
+
+
+class OutboxStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    PUBLISHED = "PUBLISHED", "Published"
+    FAILED = "FAILED", "Failed"
+
+
+class OutboxEvent(UUIDTimeStampedModel):
+    """Transactional outbox event ensuring reliable publication to Celery after DB commit."""
+
+    dealership = models.ForeignKey(
+        "dealerships.Dealership",
+        on_delete=models.CASCADE,
+        related_name="outbox_events",
+        null=True,
+        blank=True,
+    )
+    event_type = models.CharField(max_length=64, db_index=True)
+    aggregate_type = models.CharField(max_length=64)
+    aggregate_id = models.CharField(max_length=64, db_index=True)
+    idempotency_key = models.CharField(max_length=128, unique=True)
+    payload = models.JSONField(default=dict, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=OutboxStatus.choices,
+        default=OutboxStatus.PENDING,
+        db_index=True,
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    published_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "outbox_events"
+        indexes = [
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+
+class DeadLetterJob(UUIDTimeStampedModel):
+    """Dead-letter record for poison or permanently failed async workflow tasks."""
+
+    dealership = models.ForeignKey(
+        "dealerships.Dealership",
+        on_delete=models.CASCADE,
+        related_name="dead_letter_jobs",
+        null=True,
+        blank=True,
+    )
+    workflow = models.ForeignKey(
+        WorkflowExecution,
+        on_delete=models.SET_NULL,
+        related_name="dead_letter_jobs",
+        null=True,
+        blank=True,
+    )
+    task_name = models.CharField(max_length=128, db_index=True)
+    task_id = models.CharField(max_length=128, blank=True, default="")
+    payload = models.JSONField(default=dict, blank=True)
+    error_type = models.CharField(max_length=120)
+    error_message = models.TextField()
+    retry_count = models.PositiveIntegerField(default=0)
+    resolved = models.BooleanField(default=False, db_index=True)
+
+    class Meta:
+        db_table = "dead_letter_jobs"
+        indexes = [
+            models.Index(fields=["dealership", "resolved", "-created_at"]),
+        ]

@@ -16,15 +16,19 @@ from accounts.permissions import (
     IsSameDealershipObjectPermission,
     scope_queryset_to_user_dealership,
 )
-from agents.models import AgentRun, AgentRunStatus, HumanReview, HumanReviewStatus
+from agents.models import AgentRun, AgentRunStatus, HumanReview, HumanReviewStatus, WorkflowExecution
+from agents.outbox import cancel_workflow, enqueue_workflow_with_outbox
 from agents.serializers import (
     AgentRunSerializer,
     AgentRunTraceSerializer,
     ResumeAgentRunSerializer,
     RunConversationAgentSerializer,
+    WorkflowCreateSerializer,
+    WorkflowExecutionSerializer,
 )
 from agents.tasks import resume_autolead_agent_task, run_autolead_agent_task
 from config.logging import get_trace_id
+from config.tenancy import resolve_dealership_for_write
 from conversations.models import Conversation, Message, MessageSenderType
 from conversations.services import ingest_message
 
@@ -168,3 +172,87 @@ class AgentRunResumeView(APIView):
             {"run_id": str(run.id), "task_id": str(task.id), "action": action},
             status=status.HTTP_202_ACCEPTED,
         )
+
+
+class WorkflowListCreateView(generics.ListCreateAPIView):
+    """GET/POST /api/v1/workflows/ — list or idempotently enqueue async workflows via Outbox."""
+
+    permission_classes = [IsSalesAgentOrAbove]
+
+    def get_queryset(self):  # type: ignore[no-untyped-def]
+        return scope_queryset_to_user_dealership(
+            WorkflowExecution.objects.order_by("-created_at"),
+            self.request.user,  # type: ignore[arg-type]
+        )
+
+    def get_serializer_class(self):  # type: ignore[no-untyped-def]
+        if self.request.method == "POST":
+            return WorkflowCreateSerializer
+        return WorkflowExecutionSerializer
+
+    def create(self, request: Request, *args: object, **kwargs: object) -> Response:
+        serializer = WorkflowCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        dealership = resolve_dealership_for_write(
+            request.user,  # type: ignore[arg-type]
+            data.get("dealership_id"),
+        )
+        conv = None
+        if conv_id := data.get("conversation_id"):
+            conv = Conversation.objects.filter(id=conv_id, dealership=dealership).first()
+            if conv is None:
+                raise ValidationError({"conversation_id": "Conversation not found in dealership."})
+
+        run = None
+        if run_id := data.get("agent_run_id"):
+            run = AgentRun.objects.filter(id=run_id, dealership=dealership).first()
+            if run is None:
+                raise ValidationError({"agent_run_id": "AgentRun not found in dealership."})
+
+        workflow, created = enqueue_workflow_with_outbox(
+            dealership=dealership,
+            workflow_type=data["workflow_type"],
+            idempotency_key=data["idempotency_key"],
+            payload=data.get("payload", {}),
+            conversation=conv,
+            agent_run=run,
+            max_retries=data.get("max_retries", 3),
+        )
+        out = WorkflowExecutionSerializer(workflow).data
+        return Response(out, status=status.HTTP_202_ACCEPTED if created else status.HTTP_200_OK)
+
+
+class WorkflowDetailView(generics.RetrieveAPIView):
+    """GET /api/v1/workflows/{id}/ — retrieve workflow execution status & metadata."""
+
+    permission_classes = [IsSalesAgentOrAbove, IsSameDealershipObjectPermission]
+    serializer_class = WorkflowExecutionSerializer
+
+    def get_queryset(self):  # type: ignore[no-untyped-def]
+        return scope_queryset_to_user_dealership(
+            WorkflowExecution.objects.all(),
+            self.request.user,  # type: ignore[arg-type]
+        )
+
+
+class WorkflowCancelView(APIView):
+    """POST /api/v1/workflows/{id}/cancel/ — safely cancel a pending/retrying workflow."""
+
+    permission_classes = [IsSalesManagerOrAbove, IsSameDealershipObjectPermission]
+    serializer_class = WorkflowExecutionSerializer
+
+    def post(self, request: Request, pk: uuid.UUID) -> Response:
+        workflow = scope_queryset_to_user_dealership(
+            WorkflowExecution.objects.all(),
+            request.user,  # type: ignore[arg-type]
+        ).filter(id=pk).first()
+        if workflow is None:
+            return Response(
+                {"error": {"code": "not_found", "message": "Workflow not found."}},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        cancelled = cancel_workflow(workflow)
+        return Response(WorkflowExecutionSerializer(cancelled).data, status=status.HTTP_200_OK)

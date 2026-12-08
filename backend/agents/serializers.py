@@ -2,7 +2,8 @@
 
 from rest_framework import serializers
 
-from agents.models import AgentRun, HumanReview, ModelCall
+from agents.models import AgentRun, HumanReview, ModelCall, WorkflowExecution
+from agents.outbox import WORKFLOW_TYPE_TO_TASK
 
 
 class RunConversationAgentSerializer(serializers.Serializer):
@@ -95,3 +96,46 @@ class AgentRunTraceSerializer(AgentRunSerializer):
 
     def get_node_trace(self, obj: AgentRun) -> list[str]:
         return list((obj.output_state or {}).get("node_trace", []))
+
+
+class WorkflowCreateSerializer(serializers.Serializer):
+    """Input serializer to enqueue a transactional-outbox Celery workflow."""
+
+    workflow_type = serializers.ChoiceField(choices=tuple(WORKFLOW_TYPE_TO_TASK.keys()))
+    idempotency_key = serializers.CharField(max_length=128)
+    conversation_id = serializers.UUIDField(required=False, allow_null=True)
+    agent_run_id = serializers.UUIDField(required=False, allow_null=True)
+    payload = serializers.DictField(required=False, default=dict)
+    max_retries = serializers.IntegerField(required=False, default=3, min_value=0, max_value=5)
+    dealership_id = serializers.UUIDField(required=False, write_only=True)
+
+
+class WorkflowExecutionSerializer(serializers.ModelSerializer):
+    """Serializer for persistent workflow execution status and metadata."""
+
+    workflow_id = serializers.UUIDField(source="id", read_only=True)
+
+    class Meta:
+        model = WorkflowExecution
+        fields = (
+            "workflow_id",
+            "id",
+            "dealership",
+            "task_id",
+            "workflow_type",
+            "idempotency_key",
+            "conversation",
+            "agent_run",
+            "status",
+            "current_node",
+            "started_at",
+            "completed_at",
+            "retry_count",
+            "max_retries",
+            "error_type",
+            "error_message",
+            "execution_metadata",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = fields

@@ -12,6 +12,7 @@ urlpatterns = [
     path("inventory/", include("inventory.urls")),
     path("dashboard/", include("analytics.urls")),
     path("agents/", include("agents.urls")),
+    path("workflows/", include("agents.workflow_urls")),
     path("schema/", SpectacularAPIView.as_view(), name="openapi-schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="openapi-schema"), name="swagger-ui"),
 ]
