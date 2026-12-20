@@ -5,8 +5,10 @@ import uuid
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
+from django.test import override_settings
 
 from accounts.models import User, UserRole
 from agents.models import (
@@ -256,3 +258,10 @@ def test_seed_demo_data_command_is_idempotent_and_meets_counts() -> None:
     assert InventoryVehicle.objects.count() == 50
     assert Lead.objects.count() == 30
     assert Message.objects.count() == 60
+
+
+@pytest.mark.django_db
+def test_seed_demo_data_command_is_disabled_when_not_explicitly_allowed() -> None:
+    with override_settings(DEMO_SEEDING_ALLOWED=False):
+        with pytest.raises(CommandError, match="disabled"):
+            call_command("seed_demo_data")

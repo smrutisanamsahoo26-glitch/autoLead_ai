@@ -17,6 +17,7 @@ def _env_list(name: str, default: str = "") -> list[str]:
 SECRET_KEY = os.environ.get("SECRET_KEY", "")
 DEBUG = os.environ.get("DEBUG", "False").lower() == "true"
 ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+DEMO_SEEDING_ALLOWED = False
 
 DJANGO_APPS = [
     "django.contrib.admin",

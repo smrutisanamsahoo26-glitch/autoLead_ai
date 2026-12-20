@@ -1,9 +1,12 @@
 """Seed realistic, synthetic demo data for AutoLead AI."""
 
 from decimal import Decimal
+import os
+import secrets
 import uuid
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -60,6 +63,13 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args: object, **options: object) -> None:
+        if not settings.DEMO_SEEDING_ALLOWED:
+            raise CommandError(
+                "Demo data seeding is disabled for this settings configuration."
+            )
+
+        demo_password = os.environ.get("DEMO_SEED_PASSWORD")
+
         # 1. Dealerships (2)
         d1, _ = Dealership.objects.get_or_create(
             slug="apex-motors-delhi",
@@ -95,7 +105,7 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                user.set_password("DemoPass123!")
+                user.set_password(demo_password or secrets.token_urlsafe(32))
                 user.save(update_fields=["password"])
             salespeople.append(user)
 
@@ -109,7 +119,7 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                owner.set_password("DemoPass123!")
+                owner.set_password(demo_password or secrets.token_urlsafe(32))
                 owner.save(update_fields=["password"])
 
         # 3. Inventory Vehicles (50: 25 per dealership)

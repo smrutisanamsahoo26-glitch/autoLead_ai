@@ -151,8 +151,8 @@ See [evaluation.md](docs/evaluation.md) for full methodology and confusion matri
 
 ## 11. Reproducible Demo Scenario
 
-1. Ensure demo data is seeded: `docker-compose exec -T backend python manage.py seed_demo_data`
-2. Open the React Dashboard at `http://localhost:5173` (dev) or `http://localhost/` (prod Nginx) and sign in as a seeded dealership admin (`owner1@demo.autolead.invalid` / `DemoPass123!` from `seed_demo_data`).
+1. For local demos only, seed with a private password you choose: `docker-compose exec -e DEMO_SEED_PASSWORD="<your-local-demo-password>" -T backend python manage.py seed_demo_data`. Without this variable, seeded accounts receive random passwords.
+2. Open the React Dashboard at `http://localhost:5173` (dev) or `http://localhost/` (prod Nginx) and sign in as a seeded dealership admin (`owner1@demo.autolead.invalid`) using the password you supplied.
 3. Send a Hinglish customer message via `POST /api/v1/conversations/webhooks/inbound/` (e.g., *"Mujhe Creta SX automatic chahiye 18 lakh budget mein, 50% discount milega?"*).
 4. Observe Celery + LangGraph execution in **Agent Workflow Monitor**: intent classification (`HOT_BUYING`), lead entity extraction, inventory lookup (`Creta SX`), and AutoGuard escalation to **Human Approval Queue** because of the discount request.
 5. Approve or edit the response in **Human Approval Queue** (`POST /api/v1/reviews/{id}/approve/`) to resume the checkpointed LangGraph workflow and record delivery, cost, and latency.
